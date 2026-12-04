@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音の波形ビューア</title>
+<style>
+  :root{
+    --bg:#f4f6f9; --panel:#ffffff; --ink:#1d2433; --sub:#5b6475; --line:#d6dbe3;
+    --grid:#e4e8ee; --axis:#8f99a8; --wave:#1565c0; --accent:#e65100; --ok:#2e7d32; --warn:#c62828;
+    --btn:#1565c0; --btn-ink:#fff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic","Meiryo",sans-serif;}
+  .wrap{max-width:1100px;margin:0 auto;padding:12px 16px 32px}
+  h1{font-size:22px;margin:4px 0 10px}
+  h1 small{font-size:13px;color:var(--sub);font-weight:normal;margin-left:8px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+  .top{display:grid;grid-template-columns:1fr 230px;gap:12px}
+  @media (max-width:760px){.top{grid-template-columns:1fr}}
+  .scope-box{position:relative}
+  #scope{width:100%;height:auto;aspect-ratio:2.1/1;display:block;border-radius:6px;background:#fff;cursor:pointer}
+  .badge{position:absolute;top:8px;right:10px;background:var(--accent);color:#fff;font-weight:bold;
+    padding:4px 10px;border-radius:14px;font-size:14px;display:none}
+  .readout .lbl{font-size:13px;color:var(--sub)}
+  .readout .big{font-size:40px;font-weight:bold;line-height:1.1;margin:2px 0 10px}
+  .readout .big span{font-size:18px;margin-left:4px}
+  .bar{height:18px;background:var(--grid);border-radius:9px;overflow:hidden;margin:4px 0 4px}
+  .bar>div{height:100%;width:0;background:var(--ok);transition:width .08s}
+  .note{font-size:13px;color:var(--warn);min-height:18px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  button{font:inherit;font-size:16px;font-weight:bold;border:none;border-radius:8px;padding:10px 16px;
+    background:var(--btn);color:var(--btn-ink);cursor:pointer}
+  button:disabled{opacity:.4;cursor:default}
+  button.sub{background:#e8edf5;color:var(--ink)}
+  button.rec{background:#fff3e0;color:#8a3a00;border:2px solid #ffb74d}
+  label.sel{font-size:14px;color:var(--sub);display:flex;align-items:center;gap:4px}
+  select{font:inherit;font-size:15px;padding:6px;border-radius:6px;border:1px solid var(--line)}
+  .recrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  @media (max-width:600px){.cards{grid-template-columns:1fr}}
+  .card{border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff}
+  .card h3{margin:0 0 4px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+  .card h3 button{font-size:12px;padding:3px 8px}
+  .card canvas{width:100%;aspect-ratio:2.1/1;display:block}
+  .card .info{font-size:14px;margin-top:4px}
+  .card .info b{font-size:16px}
+  .empty{color:var(--sub);font-size:13px}
+  .warnline{color:var(--warn);font-size:14px;font-weight:bold;min-height:20px;margin:4px 0}
+  details{font-size:15px;line-height:1.7}
+  summary{font-weight:bold;cursor:pointer}
+  ol{margin:6px 0 6px 1.2em;padding:0}
+  .err{color:var(--warn);font-weight:bold}
+  .guide{margin-top:10px;background:#e3f2fd;border-radius:8px;padding:8px 12px;font-size:15px}
+  .lock{margin-top:8px;font-size:15px;padding:6px 10px;border-left:4px solid #ffb74d;background:#fff8ee}
+  .lock.done{border-color:var(--ok);background:#edf7ee}
+  .teacher summary{color:var(--sub);font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>音の波形ビューア<small>声や楽器の音を「波形」で見てみよう</small></h1>
+
+  <div class="panel top">
+    <div class="scope-box">
+      <canvas id="scope" width="1050" height="500"></canvas>
+      <div class="badge" id="badge">一時停止中</div>
+    </div>
+    <div class="readout">
+      <div class="lbl">振動数（1秒間に振動する回数）</div>
+      <div class="big" id="hz">---<span>Hz</span></div>
+      <div class="lbl">振れ幅（音の大きさの目安）</div>
+      <div class="big" id="amp" style="font-size:30px">---</div>
+      <div class="bar"><div id="ampbar"></div></div>
+      <div class="note" id="note"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="controls">
+      <button id="startBtn">🎤 マイクをオンにする</button>
+      <button id="freezeBtn" class="sub" disabled>⏸ 一時停止（スペースキー）</button>
+    </div>
+    <div class="guide">📏 マイクから<b>ノート1冊分（約20cm）</b>はなれて，いつも同じ位置で声を出そう</div>
+    <div class="err" id="err"></div>
+    <div class="lock" id="lockMsg">まず <b>①普通の声</b> を記録しよう。①に合わせて，縦軸の目盛りが自動で決まります。</div>
+    <div style="margin-top:6px;font-size:14px;color:var(--sub)">いまの波形を記録する（一時停止してから押すと確実です）</div>
+    <div class="recrow">
+      <button class="rec" data-slot="normal" disabled>① 普通の声に記録</button>
+      <button class="rec" data-slot="loud" disabled>② 大きい声に記録</button>
+      <button class="rec" data-slot="high" disabled>③ 高い声に記録</button>
+      <button class="rec" data-slot="low" disabled>④ 低い声に記録</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <strong>記録した波形をくらべよう</strong>
+      <button id="saveBtn" class="sub">🖼 比較画像を保存</button>
+    </div>
+    <div class="warnline" id="scaleWarn"></div>
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <div class="panel">
+    <details open>
+      <summary>使い方</summary>
+      <ol>
+        <li>「マイクをオンにする」を押し，マイクの使用を「許可」します。</li>
+        <li>マイクから約20cmはなれて「うー」と声をのばします（口笛やリコーダーでもOK）。</li>
+        <li>波形が見えたら，スペースキーか画面をクリックして一時停止します。</li>
+        <li>最初に<b>①普通の声</b>を記録します。ここで縦軸の目盛りが決まり，固定されます。</li>
+        <li>続けて②〜④を記録します（同じ位置で声を出そう）。</li>
+        <li>4つ記録したら「比較画像を保存」を押し，スライドに貼り付けます。</li>
+      </ol>
+      <div><b>注目ポイント：</b>「山の高さ（振幅）」と「山の数（振動数）」は，それぞれどう変わったかな？</div>
+    </details>
+  </div>
+
+  <div class="panel teacher">
+    <details>
+      <summary>先生用設定</summary>
+      <div class="controls">
+        <label class="sel">横軸（時間）
+          <select id="winSel">
+            <option value="10">10ミリ秒（音さなど高い音向け）</option>
+            <option value="20" selected>20ミリ秒（声向け・標準）</option>
+            <option value="50">50ミリ秒</option>
+          </select>
+        </label>
+        <label class="sel">縦軸の倍率
+          <select id="gainSel">
+            <option value="auto" selected>自動（①で固定）・標準</option>
+            <option value="1">×1で固定</option>
+            <option value="2">×2で固定</option>
+            <option value="4">×4で固定</option>
+            <option value="8">×8で固定</option>
+          </select>
+        </label>
+      </div>
+      <div style="font-size:13px;color:var(--sub);margin-top:6px">設定を変えると，記録はすべて消えます。授業では標準のまま使うことをおすすめします。</div>
+    </details>
+  </div>
+</div>
+
+<script>
+(function(){
+  const scope = document.getElementById('scope');
+  const sctx = scope.getContext('2d');
+  const hzEl = document.getElementById('hz');
+  const ampEl = document.getElementById('amp');
+  const ampBar = document.getElementById('ampbar');
+  const noteEl = document.getElementById('note');
+  const badge = document.getElementById('badge');
+  const errEl = document.getElementById('err');
+  const startBtn = document.getElementById('startBtn');
+  const freezeBtn = document.getElementById('freezeBtn');
+  const winSel = document.getElementById('winSel');
+  const gainSel = document.getElementById('gainSel');
+  const recBtns = Array.from(document.querySelectorAll('button.rec'));
+  const cardsEl = document.getElementById('cards');
+  const scaleWarn = document.getElementById('scaleWarn');
+  const saveBtn = document.getElementById('saveBtn');
+  const lockMsg = document.getElementById('lockMsg');
+  let lockedGain = null, liveGain = 4;
+
+  const SLOT_ORDER = ['normal','loud','high','low'];
+  const SLOT_NAMES = {normal:'① 普通の声', loud:'② 大きい声', high:'③ 高い声', low:'④ 低い声'};
+  const slots = {normal:null, loud:null, high:null, low:null};
+
+  let ac = null, analyser = null, buf = null, sr = 48000;
+  let running = false, frozen = false;
+  let current = {seg:null, hz:null, amp:0};
+  let lastPitchT = 0, lastReadT = 0;
+
+  function winMs(){ return Number(winSel.value); }
+  function gain(){
+    if(gainSel.value !== 'auto') return Number(gainSel.value);
+    return lockedGain !== null ? lockedGain : liveGain;
+  }
+  function fmtGain(g){ return (Math.round(g*10)/10).toString(); }
+
+  // ---------- 描画 ----------
+  function drawScope(ctx, W, H, seg, g, wms, opts){
+    opts = opts || {};
+    const padL = opts.small ? 8 : 46, padR = 10, padT = 10, padB = opts.small ? 22 : 34;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,W,H);
+    // 方眼
+    ctx.strokeStyle = '#e4e8ee'; ctx.lineWidth = 1;
+    const nx = 10, ny = 8;
+    for(let i=0;i<=nx;i++){ const x = padL + pw*i/nx; ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+ph); ctx.stroke(); }
+    for(let j=0;j<=ny;j++){ const y = padT + ph*j/ny; ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+pw,y); ctx.stroke(); }
+    // 中心線
+    ctx.strokeStyle = '#8f99a8'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(padL,padT+ph/2); ctx.lineTo(padL+pw,padT+ph/2); ctx.stroke();
+    ctx.strokeRect(padL,padT,pw,ph);
+    // 目盛り（時間）
+    ctx.fillStyle = '#5b6475';
+    ctx.font = (opts.small ? 11 : 14) + 'px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for(let i=0;i<=nx;i+= (opts.small?5:2)){
+      const x = padL + pw*i/nx;
+      const t = wms*i/nx;
+      ctx.fillText((Number.isInteger(t)?t:t.toFixed(1)), x, padT+ph+3);
+    }
+    if(!opts.small){
+      ctx.textAlign='right'; ctx.fillText('時間 [ミリ秒]', padL+pw, padT+ph+18);
+      ctx.save(); ctx.translate(16, padT+ph/2); ctx.rotate(-Math.PI/2);
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('振動の幅', 0, 0); ctx.restore();
+    }
+    // 波形
+    if(seg && seg.length > 1){
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL,padT,pw,ph); ctx.clip();
+      ctx.strokeStyle = opts.color || '#1565c0'; ctx.lineWidth = opts.small ? 1.6 : 2.4;
+      ctx.beginPath();
+      for(let i=0;i<seg.length;i++){
+        const x = padL + pw*i/(seg.length-1);
+        const y = padT + ph/2 - seg[i]*g*(ph/2);
+        if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke(); ctx.restore();
+    } else if(opts.message){
+      ctx.fillStyle = '#5b6475'; ctx.font = '20px sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(opts.message, padL+pw/2, padT+ph/2 - 30);
+    }
+  }
+
+  // ---------- 音声処理 ----------
+  function findTrigger(b, N){
+    const limit = b.length - N - 1;
+    let lowSeen = false;
+    for(let i=1;i<limit;i++){
+      if(b[i] < -0.002) lowSeen = true;
+      if(lowSeen && b[i-1] <= 0 && b[i] > 0) return i;
+    }
+    return 0;
+  }
+
+  function detectPitch(b, rate){
+    const size = Math.min(b.length, 4096);
+    const minLag = Math.floor(rate/1500), maxLag = Math.floor(rate/70);
+    const n = size - maxLag;
+    if(n <= 0) return null;
+    let e = 0; for(let i=0;i<n;i++) e += b[i]*b[i];
+    if(e <= 0) return null;
+    const c = new Float32Array(maxLag+2);
+    let best = 0;
+    for(let lag=minLag; lag<=maxLag+1; lag++){
+      let s = 0; for(let i=0;i<n;i++) s += b[i]*b[i+lag];
+      c[lag] = s; if(lag<=maxLag && s > best) best = s;
+    }
+    if(best/e < 0.5) return null;
+    let lag = -1;
+    for(let L=minLag+1; L<=maxLag; L++){
+      if(c[L] >= 0.85*best && c[L] >= c[L-1] && c[L] >= c[L+1]){ lag = L; break; }
+    }
+    if(lag < 0) return null;
+    const a = c[lag-1], m = c[lag], z = c[lag+1];
+    const d = (a - 2*m + z);
+    const shift = d !== 0 ? 0.5*(a - z)/d : 0;
+    return rate/(lag + shift);
+  }
+
+  function process(now){
+    analyser.getFloatTimeDomainData(buf);
+    const N = Math.round(winMs()/1000*sr);
+    const t = findTrigger(buf, N);
+    const seg = buf.slice(t, t+N);
+    let amp = 0; for(let i=0;i<seg.length;i++){ const v=Math.abs(seg[i]); if(v>amp) amp=v; }
+    let rms = 0; for(let i=0;i<buf.length;i++) rms += buf[i]*buf[i]; rms = Math.sqrt(rms/buf.length);
+    current.seg = seg; current.amp = amp;
+    if(lockedGain === null && amp > 0.01){
+      const target = Math.min(30, Math.max(1, 0.25/amp));
+      liveGain += (target - liveGain)*0.08;
+    }
+    if(now - lastPitchT > 120){
+      current.hz = rms > 0.008 ? detectPitch(buf, sr) : null;
+      lastPitchT = now;
+    }
+  }
+
+  function ampValue(a){ return Math.min(100, Math.round(a*100)); }
+  function ratioText(k, s){
+    if(k === 'normal' || !slots.normal || !s || slots.normal.amp <= 0) return '';
+    return '（①の約' + (Math.round(s.amp/slots.normal.amp*10)/10).toFixed(1) + '倍）';
+  }
+
+  function updateReadout(now, force){
+    if(!force && now - lastReadT < 150) return;
+    lastReadT = now;
+    hzEl.innerHTML = (current.hz ? '約 ' + Math.round(current.hz) : '---') + '<span>Hz</span>';
+    const av = ampValue(current.amp);
+    ampEl.textContent = current.seg ? av : '---';
+    ampBar.style.width = av + '%';
+    if(current.amp * gain() > 1) noteEl.textContent = '波形が画面からはみ出しています。少し声を小さくしよう。';
+    else if(current.seg && current.amp < 0.01) noteEl.textContent = '音がほとんど入っていません。約20cmの位置で声を出そう。';
+    else noteEl.textContent = '';
+  }
+
+  function loop(now){
+    if(running && !frozen) process(now);
+    drawScope(sctx, scope.width, scope.height, current.seg, gain(), winMs(),
+      {message: running ? '' : '「マイクをオンにする」を押してください'});
+    if(running) updateReadout(now, false);
+    requestAnimationFrame(loop);
+  }
+
+  async function start(){
+    errEl.textContent = '';
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({audio:{
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false }});
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      sr = ac.sampleRate;
+      const src = ac.createMediaStreamSource(stream);
+      analyser = ac.createAnalyser();
+      analyser.fftSize = 8192;
+      analyser.smoothingTimeConstant = 0;
+      src.connect(analyser);
+      buf = new Float32Array(analyser.fftSize);
+      running = true;
+      startBtn.textContent = '🎤 マイク オン';
+      startBtn.disabled = true;
+      freezeBtn.disabled = false;
+      updateRecButtons();
+    }catch(e){
+      errEl.textContent = 'マイクが使えませんでした。アドレスバーの左のアイコンからマイクを「許可」して，もう一度押してください。';
+    }
+  }
+
+  function toggleFreeze(){
+    if(!running) return;
+    frozen = !frozen;
+    badge.style.display = frozen ? 'block' : 'none';
+    freezeBtn.textContent = frozen ? '▶ 再開（スペースキー）' : '⏸ 一時停止（スペースキー）';
+    updateReadout(performance.now(), true);
+  }
+
+  // ---------- 記録 ----------
+  function updateRecButtons(){
+    recBtns.forEach(b => {
+      b.disabled = !running || (b.dataset.slot !== 'normal' && !slots.normal);
+    });
+    if(slots.normal){
+      lockMsg.className = 'lock done';
+      lockMsg.innerHTML = '✅ ①普通の声に合わせて，縦軸の目盛りを固定しました。②〜④も同じ位置で記録しよう。';
+    } else {
+      lockMsg.className = 'lock';
+      lockMsg.innerHTML = 'まず <b>①普通の声</b> を記録しよう。①に合わせて，縦軸の目盛りが自動で決まります。';
+    }
+  }
+
+  function clearAll(){
+    SLOT_ORDER.forEach(k => slots[k] = null);
+    lockedGain = null;
+    renderCards();
+  }
+
+  function record(slot){
+    if(!current.seg) return;
+    if(slot === 'normal'){
+      if(current.amp < 0.01){ alert('声がほとんど入っていません。約20cmの位置で「うー」と声を出してから記録しよう。'); return; }
+      const others = ['loud','high','low'].some(k => slots[k]);
+      if(others && !confirm('①を記録し直すと，目盛りが変わるため②〜④の記録も消えます。よろしいですか？')) return;
+      if(others) SLOT_ORDER.forEach(k => slots[k] = null);
+      if(gainSel.value === 'auto'){
+        lockedGain = Math.round(Math.min(30, Math.max(1, 0.25/current.amp))*10)/10;
+      }
+    } else if(!slots.normal){
+      alert('先に①普通の声を記録しよう。'); return;
+    }
+    if(current.amp * gain() > 1){
+      alert('大きすぎて画面からはみ出しています。少しだけ声を小さくして，もう一度記録しよう。'); return;
+    }
+    slots[slot] = { seg: Float32Array.from(current.seg), hz: current.hz, amp: current.amp, wms: winMs(), g: gain() };
+    renderCards();
+  }
+
+  function renderCards(){
+    cardsEl.innerHTML = '';
+    SLOT_ORDER.forEach(k => {
+      const s = slots[k];
+      const card = document.createElement('div'); card.className = 'card';
+      const h = document.createElement('h3'); h.textContent = SLOT_NAMES[k];
+      if(s){
+        const del = document.createElement('button'); del.className='sub'; del.textContent='消す';
+        del.onclick = () => {
+          if(k === 'normal'){
+            const others = ['loud','high','low'].some(x => slots[x]);
+            if(others && !confirm('①を消すと，目盛りがリセットされるため②〜④の記録も消えます。よろしいですか？')) return;
+            clearAll();
+          } else { slots[k] = null; renderCards(); }
+        };
+        h.appendChild(del);
+      }
+      card.appendChild(h);
+      const cv = document.createElement('canvas'); cv.width = 520; cv.height = 248;
+      card.appendChild(cv);
+      drawScope(cv.getContext('2d'), cv.width, cv.height, s ? s.seg : null, s ? s.g : gain(), s ? s.wms : winMs(), {small:true});
+      const info = document.createElement('div'); info.className = 'info';
+      if(s){
+        info.innerHTML = '振動数 <b>' + (s.hz ? '約 ' + Math.round(s.hz) + ' Hz' : '測定できず') + '</b>　振れ幅 <b>' + ampValue(s.amp) + '</b>' + ratioText(k, s) +
+          '<br><span style="color:#5b6475;font-size:12px">横軸 ' + s.wms + 'ミリ秒　縦軸 ×' + fmtGain(s.g) + '</span>';
+      } else {
+        info.innerHTML = '<span class="empty">まだ記録していません</span>';
+      }
+      card.appendChild(info);
+      cardsEl.appendChild(card);
+    });
+    const used = SLOT_ORDER.map(k => slots[k]).filter(Boolean);
+    const same = used.every(s => s.wms === used[0].wms && s.g === used[0].g);
+    scaleWarn.textContent = (used.length > 1 && !same) ? '⚠ 目盛り（横軸・縦軸）がそろっていません。同じ目盛りで記録し直そう。' : '';
+    updateRecButtons();
+  }
+
+  function saveImage(){
+    const W = 1600, H = 1000;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = '#1d2433'; ctx.font = 'bold 34px sans-serif'; ctx.textBaseline = 'top';
+    ctx.fillText('音の波形の比較', 30, 20);
+    const cellW = (W - 90)/2, cellH = (H - 110)/2;
+    SLOT_ORDER.forEach((k, idx) => {
+      const s = slots[k];
+      const x0 = 30 + (idx%2)*(cellW+30), y0 = 80 + Math.floor(idx/2)*(cellH+10);
+      ctx.fillStyle = '#1d2433'; ctx.font = 'bold 26px sans-serif';
+      ctx.fillText(SLOT_NAMES[k], x0, y0);
+      ctx.font = '20px sans-serif'; ctx.fillStyle = '#5b6475';
+      const info = s ? ('振動数 ' + (s.hz ? '約' + Math.round(s.hz) + 'Hz' : '測定できず') + '　振れ幅 ' + ampValue(s.amp) + ratioText(k, s) +
+        '　（横軸' + s.wms + 'ms・縦軸×' + fmtGain(s.g) + '）') : '記録なし';
+      ctx.fillText(info, x0 + 4, y0 + 36);
+      const sub = document.createElement('canvas'); sub.width = Math.round(cellW); sub.height = Math.round(cellH - 70);
+      drawScope(sub.getContext('2d'), sub.width, sub.height, s ? s.seg : null, s ? s.g : gain(), s ? s.wms : winMs(), {});
+      ctx.drawImage(sub, x0, y0 + 64);
+    });
+    const a = document.createElement('a');
+    a.download = '音の波形_比較.png';
+    a.href = cv.toDataURL('image/png');
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- イベント ----------
+  startBtn.addEventListener('click', start);
+  freezeBtn.addEventListener('click', toggleFreeze);
+  scope.addEventListener('click', toggleFreeze);
+  document.addEventListener('keydown', e => {
+    if(e.code === 'Space' && e.target.tagName !== 'SELECT'){ e.preventDefault(); toggleFreeze(); }
+  });
+  recBtns.forEach(b => b.addEventListener('click', () => record(b.dataset.slot)));
+  saveBtn.addEventListener('click', saveImage);
+  function onSetting(){ clearAll(); if(frozen) toggleFreeze(); }
+  winSel.addEventListener('change', onSetting);
+  gainSel.addEventListener('change', onSetting);
+  renderCards();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
